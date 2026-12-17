@@ -1,0 +1,20 @@
+#include <iostream>
+#include <stdexcept>
+
+#include "Application.hpp"
+
+int main()
+{
+	try
+	{
+		LearnVulkanApplication app;
+		app.run();
+	}
+	catch (const std::exception &e)
+	{
+		std::cerr << e.what() << std::endl;
+		return EXIT_FAILURE;
+	}
+
+	return EXIT_SUCCESS;
+}
