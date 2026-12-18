@@ -11,6 +11,37 @@
 
 namespace
 {
+    VKAPI_ATTR vk::Bool32 VKAPI_CALL debug_callback(
+        vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
+        vk::DebugUtilsMessageTypeFlagsEXT type,
+        const vk::DebugUtilsMessengerCallbackDataEXT* p_callback_data,
+        void* /*p_user_data*/)
+    {
+        if (severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning ||
+            severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eError)
+        {
+            std::cerr << "validation layer: type " << vk::to_string(type)
+                      << " msg: " << p_callback_data->pMessage << std::endl;
+        }
+
+        return vk::False;
+    }
+
+    std::vector<const char*> get_required_instance_extensions()
+    {
+        uint32_t glfw_extension_count = 0;
+        const char **glfw_extensions = glfwGetRequiredInstanceExtensions(&glfw_extension_count);
+
+        std::vector<const char*> extensions(glfw_extensions, glfw_extensions + glfw_extension_count);
+
+        if (VulkanManager::is_validation_layers_enabled())
+        {
+            extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        }
+
+        return extensions;
+    }
+
     template <typename Property, typename NameOf>
     std::vector<std::string_view> find_missing(std::span<const char* const> required,
                                             const std::vector<Property>& available,
@@ -43,6 +74,7 @@ namespace
 void VulkanManager::init_vulkan()
 {
     create_instance();
+    setup_debug_messenger();
 }
 
 void VulkanManager::create_instance()
@@ -56,27 +88,11 @@ void VulkanManager::create_instance()
         .apiVersion         = vk::ApiVersion14
     };
 
-    uint32_t glfw_extension_count = 0;
-    const char **glfw_extensions = glfwGetRequiredInstanceExtensions(&glfw_extension_count);
-
     // 添加需要的 Layer
     std::vector<const char*> required_layers;
     if (is_validation_layers_enabled())
     {
         required_layers.insert(required_layers.end(), std::begin(kValidationLayers), std::end(kValidationLayers));
-    }
-
-    // 检查 Extension 和 Layer 是否存在
-    if (auto missing = find_missing_instance_extensions(m_context, {glfw_extensions, glfw_extension_count}); !missing.empty())
-    {
-        std::string err_msg = "Missing required extensions:";
-        for(auto layer_name : missing)
-        {
-            err_msg += " ";
-            err_msg += layer_name;
-        }
-
-        throw std::runtime_error(err_msg);
     }
 
     if (auto missing = find_missing_instance_layers(m_context, required_layers); !missing.empty())
@@ -91,14 +107,52 @@ void VulkanManager::create_instance()
         throw std::runtime_error(err_msg);
     }
 
+    std::vector<const char*> required_extensions = get_required_instance_extensions();
+
+    if (auto missing = find_missing_instance_extensions(m_context, required_extensions); !missing.empty())
+    {
+        std::string err_msg = "Missing required extensions:";
+        for(auto layer_name : missing)
+        {
+            err_msg += " ";
+            err_msg += layer_name;
+        }
+
+        throw std::runtime_error(err_msg);
+    }
+
     vk::InstanceCreateInfo create_info
     {
         .pApplicationInfo = &app_info,
         .enabledLayerCount = static_cast<uint32_t>(required_layers.size()),
         .ppEnabledLayerNames = required_layers.data(),
-        .enabledExtensionCount = glfw_extension_count,
-        .ppEnabledExtensionNames = glfw_extensions
+        .enabledExtensionCount = static_cast<uint32_t>(required_extensions.size()),
+        .ppEnabledExtensionNames = required_extensions.data()
     };
 
     m_instance = vk::raii::Instance(m_context, create_info);
+}
+
+void VulkanManager::setup_debug_messenger()
+{
+    if (!is_validation_layers_enabled())
+    {
+        return;
+    }
+
+    const vk::DebugUtilsMessageSeverityFlagsEXT message_severity =
+        vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning | vk::DebugUtilsMessageSeverityFlagBitsEXT::eError;
+    const vk::DebugUtilsMessageTypeFlagsEXT message_type =
+        vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral |
+        vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance |
+        vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation;
+
+    const vk::DebugUtilsMessengerCreateInfoEXT create_info
+    {
+        .messageSeverity = message_severity,
+        .messageType     = message_type,
+        .pfnUserCallback = &debug_callback
+    };
+
+    m_debug_messenger = m_instance.createDebugUtilsMessengerEXT(create_info);
 }

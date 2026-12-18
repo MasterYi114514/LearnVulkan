@@ -4,8 +4,9 @@
 
 struct VulkanManager
 {
-    vk::raii::Context   m_context;
-    vk::raii::Instance  m_instance = nullptr;
+    vk::raii::Context                   m_context;
+    vk::raii::Instance                  m_instance = nullptr;
+    vk::raii::DebugUtilsMessengerEXT    m_debug_messenger = nullptr;
 
     void init_vulkan();
 
@@ -19,4 +20,5 @@ public:
 
 private:
     void create_instance();
+    void setup_debug_messenger();
 };
