@@ -5,9 +5,11 @@
 struct VulkanManager
 {
     vk::raii::Context                   m_context;
-    vk::raii::Instance                  m_instance = nullptr;
-    vk::raii::DebugUtilsMessengerEXT    m_debug_messenger = nullptr;
-    vk::raii::PhysicalDevice            m_physical_device = nullptr;
+    vk::raii::Instance                  m_instance          = nullptr;
+    vk::raii::DebugUtilsMessengerEXT    m_debug_messenger   = nullptr;
+    vk::raii::PhysicalDevice            m_physical_device   = nullptr;
+    vk::raii::Device                    m_device            = nullptr;
+    vk::raii::Queue                     m_graphics_queue    = nullptr;
 
     void init_vulkan();
 
@@ -27,4 +29,5 @@ private:
     void create_instance();
     void setup_debug_messenger();
     void pick_physical_device();
+    void create_device();
 };

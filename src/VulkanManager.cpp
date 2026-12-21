@@ -82,6 +82,7 @@ void VulkanManager::init_vulkan()
     create_instance();
     setup_debug_messenger();
     pick_physical_device();
+    create_device();
 }
 
 void VulkanManager::create_instance()
@@ -218,4 +219,46 @@ void VulkanManager::pick_physical_device()
     }
 
     throw std::runtime_error("Failed to find a suitable GPU!");
+}
+
+void VulkanManager::create_device()
+{
+    // 1. 创建需要的 Queue Family
+    // 这里只设置有图形功能的队列
+    std::vector<vk::QueueFamilyProperties> queue_family_properties = m_physical_device.getQueueFamilyProperties();
+    auto qfp_with_graphics = std::ranges::find_if(queue_family_properties, [](auto const &qfp) { return (qfp.queueFlags & vk::QueueFlagBits::eGraphics) != static_cast<vk::QueueFlags>(0); });
+    auto qfidx_with_graphics = static_cast<uint32_t>(std::distance(queue_family_properties.begin(), qfp_with_graphics));
+
+    vk::DeviceQueueCreateInfo device_queue_create_info 
+    { 
+        .queueFamilyIndex = qfidx_with_graphics,
+        .queueCount = 1,
+        .pQueuePriorities = new float(1.0f)
+    };
+
+    // 2. 启用额外的功能
+    vk::StructureChain<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features,
+        vk::PhysicalDeviceVulkan13Features, vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>
+    features_chain = 
+    {
+        {},                                     // vk::PhysicalDeviceFeatures2 暂时置空
+        { .shaderDrawParameters = true },       // vk::PhysicalDeviceVulkan11Features 启用着色器绘制参数功能
+        { .dynamicRendering = true },           // vk::PhysicalDeviceVulkan13Features 启用动态渲染功能
+        { .extendedDynamicState = true }        // vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT 启用扩展动态状态功能
+    };
+
+    // 3. 创建逻辑设备
+    vk::DeviceCreateInfo device_create_info
+    {
+        .pNext = &features_chain.get<vk::PhysicalDeviceFeatures2>(),
+        .queueCreateInfoCount = 1,
+        .pQueueCreateInfos = &device_queue_create_info,
+        .enabledExtensionCount = static_cast<uint32_t>(std::size(kRequiredDeviceExtensions)),
+        .ppEnabledExtensionNames = kRequiredDeviceExtensions
+    };
+
+    m_device = vk::raii::Device(m_physical_device, device_create_info);
+
+    // 4. 获取图形队列句柄
+    m_graphics_queue = vk::raii::Queue(m_device, qfidx_with_graphics, 0);
 }
