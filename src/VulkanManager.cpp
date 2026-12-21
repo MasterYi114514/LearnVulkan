@@ -69,12 +69,19 @@ namespace
         return find_missing(names, context.enumerateInstanceExtensionProperties(),
             [](const vk::ExtensionProperties& prop) { return std::string_view{ prop.extensionName.data() }; });
     }
+
+    std::vector<std::string_view> find_missing_device_extensions(const vk::raii::PhysicalDevice& device, std::span<const char* const> names)
+    {
+        return find_missing(names, device.enumerateDeviceExtensionProperties(),
+            [](const vk::ExtensionProperties& prop) { return std::string_view{ prop.extensionName.data() }; });
+    }
 } // 匿名命名空间
 
 void VulkanManager::init_vulkan()
 {
     create_instance();
     setup_debug_messenger();
+    pick_physical_device();
 }
 
 void VulkanManager::create_instance()
@@ -155,4 +162,60 @@ void VulkanManager::setup_debug_messenger()
     };
 
     m_debug_messenger = m_instance.createDebugUtilsMessengerEXT(create_info);
+}
+
+void VulkanManager::pick_physical_device()
+{
+    // 查找支持 Vulkan 的物理设备
+    auto physical_devices = m_instance.enumeratePhysicalDevices();
+    if (physical_devices.empty())
+    {
+        throw std::runtime_error("Failed to find GPUs with Vulkan support!");
+    }
+
+    // 选择第一个符合要求的物理设备
+    for (const auto& device : physical_devices)
+    {
+        // 1. 支持 Vulkan 1.4
+        auto properties = device.getProperties();
+        if (properties.apiVersion < VK_API_VERSION_1_4)
+        {
+            continue;
+        }
+
+        // 2. 有支持图形操作的队列族
+        auto queue_family_properties = device.getQueueFamilyProperties();
+        bool has_graphics_queue = std::any_of(queue_family_properties.begin(), queue_family_properties.end(),
+            [](const vk::QueueFamilyProperties& qfp) { return qfp.queueFlags & vk::QueueFlagBits::eGraphics; });
+        if (!has_graphics_queue)
+        {
+            continue;
+        }
+
+        // 3. 支持需要的扩展
+        if (!find_missing_device_extensions(device, kRequiredDeviceExtensions).empty())
+        {
+            continue;
+        }
+
+        // 4. 检查其是否支持需要的功能：着色器绘制参数、动态渲染等
+        auto features = device.getFeatures2<
+            vk::PhysicalDeviceFeatures2,
+            vk::PhysicalDeviceVulkan11Features,
+            vk::PhysicalDeviceVulkan13Features>();
+
+        const auto& features2  = features.get<vk::PhysicalDeviceFeatures2>();
+        const auto& features11 = features.get<vk::PhysicalDeviceVulkan11Features>();
+        const auto& features13 = features.get<vk::PhysicalDeviceVulkan13Features>();
+
+        if (!features11.shaderDrawParameters || !features13.dynamicRendering)
+        {
+            continue;
+        }
+
+        m_physical_device = device;
+        return;
+    }
+
+    throw std::runtime_error("Failed to find a suitable GPU!");
 }
