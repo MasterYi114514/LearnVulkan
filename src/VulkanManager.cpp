@@ -131,6 +131,7 @@ void VulkanManager::init_vulkan(const GLFWManager& glfw_manager)
     pick_physical_device();
     create_device();
     create_swapchain(glfw_manager);
+    create_image_views();
 }
 
 void VulkanManager::create_instance()
@@ -369,4 +370,25 @@ void VulkanManager::create_swapchain(const GLFWManager& glfw_manager)
 
     m_swapchain = vk::raii::SwapchainKHR(m_device, create_info);
     m_swapchain_images = m_swapchain.getImages();
+}
+
+void VulkanManager::create_image_views()
+{
+    vk::ImageViewCreateInfo create_info
+    {
+        .viewType = vk::ImageViewType::e2D,
+        .format   = m_swapchain_surface_format.format,
+        .subresourceRange = {
+            .aspectMask = vk::ImageAspectFlagBits::eColor,
+            .levelCount = 1,
+            .layerCount = 1
+        }
+    };
+
+    m_swapchain_image_views.reserve(m_swapchain_images.size());
+    for (const auto& image : m_swapchain_images)
+    {
+        create_info.image = image;
+        m_swapchain_image_views.emplace_back(m_device, create_info);
+    }
 }

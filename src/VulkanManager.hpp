@@ -17,6 +17,7 @@ struct VulkanManager
     std::vector<vk::Image>              m_swapchain_images;
     vk::SurfaceFormatKHR                m_swapchain_surface_format;
     vk::Extent2D                        m_swapchain_extent;
+    std::vector<vk::raii::ImageView>    m_swapchain_image_views;
 
     void init_vulkan(const GLFWManager& glfw_manager);
 
@@ -39,4 +40,5 @@ private:
     void pick_physical_device();
     void create_device();
     void create_swapchain(const GLFWManager& glfw_manager);
+    void create_image_views();
 };
