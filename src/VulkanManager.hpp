@@ -2,16 +2,19 @@
 
 #include <vulkan/vulkan_raii.hpp>
 
+#include "GlfwManager.hpp"
+
 struct VulkanManager
 {
     vk::raii::Context                   m_context;
     vk::raii::Instance                  m_instance          = nullptr;
     vk::raii::DebugUtilsMessengerEXT    m_debug_messenger   = nullptr;
+    vk::raii::SurfaceKHR                m_surface           = nullptr;
     vk::raii::PhysicalDevice            m_physical_device   = nullptr;
     vk::raii::Device                    m_device            = nullptr;
     vk::raii::Queue                     m_graphics_queue    = nullptr;
 
-    void init_vulkan();
+    void init_vulkan(const GLFWManager& glfw_manager);
 
 public:
     // 常量配置
@@ -28,6 +31,7 @@ public:
 private:
     void create_instance();
     void setup_debug_messenger();
+    void create_window_surface(const GLFWManager& glfw_manager);
     void pick_physical_device();
     void create_device();
 };

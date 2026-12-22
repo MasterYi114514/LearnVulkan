@@ -77,10 +77,11 @@ namespace
     }
 } // 匿名命名空间
 
-void VulkanManager::init_vulkan()
+void VulkanManager::init_vulkan(const GLFWManager& glfw_manager)
 {
     create_instance();
     setup_debug_messenger();
+    create_window_surface(glfw_manager);
     pick_physical_device();
     create_device();
 }
@@ -165,6 +166,17 @@ void VulkanManager::setup_debug_messenger()
     m_debug_messenger = m_instance.createDebugUtilsMessengerEXT(create_info);
 }
 
+void VulkanManager::create_window_surface(const GLFWManager& glfw_manager)
+{
+    VkSurfaceKHR _surface;
+    if (glfwCreateWindowSurface(static_cast<VkInstance>(*m_instance), glfw_manager.m_window, nullptr, &_surface) != VK_SUCCESS)
+    {
+        throw std::runtime_error("Failed to create window surface!");
+    }
+
+    m_surface = vk::raii::SurfaceKHR(m_instance, _surface);
+}
+
 void VulkanManager::pick_physical_device()
 {
     // 查找支持 Vulkan 的物理设备
@@ -184,10 +196,15 @@ void VulkanManager::pick_physical_device()
             continue;
         }
 
-        // 2. 有支持图形操作的队列族
+        // 2. 寻找同时支持图形操作和渲染到surface的队列族
         auto queue_family_properties = device.getQueueFamilyProperties();
         bool has_graphics_queue = std::any_of(queue_family_properties.begin(), queue_family_properties.end(),
-            [](const vk::QueueFamilyProperties& qfp) { return qfp.queueFlags & vk::QueueFlagBits::eGraphics; });
+            [&queue_family_properties, &device, this](const vk::QueueFamilyProperties& qfp) 
+            { 
+                bool res = ( qfp.queueFlags & vk::QueueFlagBits::eGraphics ) && 
+                device.getSurfaceSupportKHR(static_cast<uint32_t>(&qfp - &queue_family_properties[0]), *m_surface);
+                return res;
+            });
         if (!has_graphics_queue)
         {
             continue;
@@ -224,9 +241,14 @@ void VulkanManager::pick_physical_device()
 void VulkanManager::create_device()
 {
     // 1. 创建需要的 Queue Family
-    // 这里只设置有图形功能的队列
     std::vector<vk::QueueFamilyProperties> queue_family_properties = m_physical_device.getQueueFamilyProperties();
-    auto qfp_with_graphics = std::ranges::find_if(queue_family_properties, [](auto const &qfp) { return (qfp.queueFlags & vk::QueueFlagBits::eGraphics) != static_cast<vk::QueueFlags>(0); });
+    auto qfp_with_graphics = std::ranges::find_if(queue_family_properties, 
+        [this, &queue_family_properties](auto const &qfp) 
+        { 
+            bool res = ((qfp.queueFlags & vk::QueueFlagBits::eGraphics) != static_cast<vk::QueueFlags>(0))
+                        && (m_physical_device.getSurfaceSupportKHR(static_cast<uint32_t>(&qfp - &queue_family_properties[0]), *m_surface));
+            return res; 
+        });
     auto qfidx_with_graphics = static_cast<uint32_t>(std::distance(queue_family_properties.begin(), qfp_with_graphics));
 
     vk::DeviceQueueCreateInfo device_queue_create_info 

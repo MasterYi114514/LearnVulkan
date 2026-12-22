@@ -2,7 +2,7 @@
 
 LearnVulkanApplication::LearnVulkanApplication()
 {
-    m_vulkan_manager.init_vulkan();
+    m_vulkan_manager.init_vulkan(m_glfw_manager);
 }
 
 void LearnVulkanApplication::run()
