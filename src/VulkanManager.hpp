@@ -13,6 +13,10 @@ struct VulkanManager
     vk::raii::PhysicalDevice            m_physical_device   = nullptr;
     vk::raii::Device                    m_device            = nullptr;
     vk::raii::Queue                     m_graphics_queue    = nullptr;
+    vk::raii::SwapchainKHR              m_swapchain         = nullptr;
+    std::vector<vk::Image>              m_swapchain_images;
+    vk::SurfaceFormatKHR                m_swapchain_surface_format;
+    vk::Extent2D                        m_swapchain_extent;
 
     void init_vulkan(const GLFWManager& glfw_manager);
 
@@ -34,4 +38,5 @@ private:
     void create_window_surface(const GLFWManager& glfw_manager);
     void pick_physical_device();
     void create_device();
+    void create_swapchain(const GLFWManager& glfw_manager);
 };

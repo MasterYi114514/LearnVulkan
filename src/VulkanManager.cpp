@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 #include <stdexcept>
+#include <limits>
 
 namespace
 {
@@ -75,6 +76,51 @@ namespace
         return find_missing(names, device.enumerateDeviceExtensionProperties(),
             [](const vk::ExtensionProperties& prop) { return std::string_view{ prop.extensionName.data() }; });
     }
+
+    vk::SurfaceFormatKHR choose_surface_format(const std::vector<vk::SurfaceFormatKHR>& formats)
+    {
+        auto it = std::ranges::find_if(formats, [](const auto& format)
+        {
+            return format.format == vk::Format::eB8G8R8A8Srgb &&
+                format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear;
+        });
+
+        return it != formats.end() ? *it : formats.front();
+    }
+
+    vk::PresentModeKHR choose_present_mode(const std::vector<vk::PresentModeKHR>& present_modes)
+    {
+        auto it = std::ranges::find(present_modes, vk::PresentModeKHR::eMailbox);
+        return it != present_modes.end() ? *it : vk::PresentModeKHR::eFifo;
+    }
+
+    vk::Extent2D choose_swapchain_extent(const vk::SurfaceCapabilitiesKHR& capabilities, GLFWwindow* window)
+    {
+        if (capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max())
+        {
+            return capabilities.currentExtent;
+        }
+
+        int width, height;
+        glfwGetFramebufferSize(window, &width, &height);
+
+        const auto& min_extent = capabilities.minImageExtent;
+        const auto& max_extent = capabilities.maxImageExtent;
+        return {
+            std::clamp(static_cast<uint32_t>(width), min_extent.width, max_extent.width),
+            std::clamp(static_cast<uint32_t>(height), min_extent.height, max_extent.height)
+        };
+    }
+
+    uint32_t choose_min_image_count(const vk::SurfaceCapabilitiesKHR& capabilities)
+    {
+        uint32_t count = std::max(3u, capabilities.minImageCount);
+        if (capabilities.maxImageCount != 0)
+        {
+            count = std::min(count, capabilities.maxImageCount);
+        }
+        return count;
+    }
 } // 匿名命名空间
 
 void VulkanManager::init_vulkan(const GLFWManager& glfw_manager)
@@ -84,6 +130,7 @@ void VulkanManager::init_vulkan(const GLFWManager& glfw_manager)
     create_window_surface(glfw_manager);
     pick_physical_device();
     create_device();
+    create_swapchain(glfw_manager);
 }
 
 void VulkanManager::create_instance()
@@ -216,6 +263,11 @@ void VulkanManager::pick_physical_device()
             continue;
         }
 
+        if (device.getSurfaceFormatsKHR(*m_surface).empty() || device.getSurfacePresentModesKHR(*m_surface).empty())
+        {
+            continue;
+        }
+
         // 4. 检查其是否支持需要的功能：着色器绘制参数、动态渲染等
         auto features = device.getFeatures2<
             vk::PhysicalDeviceFeatures2,
@@ -283,4 +335,38 @@ void VulkanManager::create_device()
 
     // 4. 获取图形队列句柄
     m_graphics_queue = vk::raii::Queue(m_device, qfidx_with_graphics, 0);
+}
+
+void VulkanManager::create_swapchain(const GLFWManager& glfw_manager)
+{
+    const auto capabilities  = m_physical_device.getSurfaceCapabilitiesKHR(*m_surface);
+    const auto formats       = m_physical_device.getSurfaceFormatsKHR(*m_surface);
+    const auto present_modes = m_physical_device.getSurfacePresentModesKHR(*m_surface);
+
+    if (formats.empty() || present_modes.empty())
+    {
+        throw std::runtime_error("No supported surface format or present mode!");
+    }
+
+    m_swapchain_surface_format = choose_surface_format(formats);
+    m_swapchain_extent = choose_swapchain_extent(capabilities, glfw_manager.m_window);
+
+    vk::SwapchainCreateInfoKHR create_info
+    {
+        .surface          = *m_surface,
+        .minImageCount    = choose_min_image_count(capabilities),
+        .imageFormat      = m_swapchain_surface_format.format,
+        .imageColorSpace  = m_swapchain_surface_format.colorSpace,
+        .imageExtent      = m_swapchain_extent,
+        .imageArrayLayers = 1,
+        .imageUsage       = vk::ImageUsageFlagBits::eColorAttachment,
+        .imageSharingMode = vk::SharingMode::eExclusive,
+        .preTransform     = capabilities.currentTransform,
+        .compositeAlpha   = vk::CompositeAlphaFlagBitsKHR::eOpaque,
+        .presentMode      = choose_present_mode(present_modes),
+        .clipped          = true
+    };
+
+    m_swapchain = vk::raii::SwapchainKHR(m_device, create_info);
+    m_swapchain_images = m_swapchain.getImages();
 }
